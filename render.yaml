@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: axiom-pdf-chat
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./backend/Dockerfile.render
+    dockerContext: .
+    healthCheckPath: /api/v1/ready
+    disk:
+      name: axiom-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: HOSTED_PASSWORD
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: EMBEDDING_PROVIDER
+        value: gemini
+      - key: WORKER_CONCURRENCY
+        value: "1"

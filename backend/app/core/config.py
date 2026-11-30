@@ -1,17 +1,23 @@
 from __future__ import annotations
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
+import re
 from typing import Optional, Literal
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore", hide_input_in_errors=True)
 
     # App
     app_name: str = "AXIOM"
     app_version: str = "1.0.0"
     debug: bool = False
     allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"]
+
+    axiom_hosted: bool = False
+    render_external_hostname: str = ""
+    hosted_password: SecretStr | None = None
+    frontend_dist: str = ""
 
     # Google AI
     google_api_key: Optional[str] = None
@@ -62,6 +68,21 @@ class Settings(BaseSettings):
         if any(not o.startswith(("http://127.0.0.1:", "http://localhost:")) for o in origins):
             raise ValueError("AXIOM single-user mode allows loopback origins only.")
         return origins
+
+
+    @model_validator(mode="after")
+    def hosted_requirements(self):
+        if not self.axiom_hosted:
+            return self
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", self.render_external_hostname):
+            raise ValueError("A trusted hosted domain is required.")
+        if not self.hosted_password or len(self.hosted_password.get_secret_value()) < 16:
+            raise ValueError("Hosted access requires a password of at least 16 characters.")
+        if not self.google_api_key or self.llm_provider != "gemini" or self.embedding_provider != "gemini":
+            raise ValueError("The hosted build requires Gemini generation, embeddings, and a Google API key.")
+        if not self.frontend_dist:
+            raise ValueError("The hosted build requires a frontend build path.")
+        return self
 
 
 settings = Settings()

@@ -141,6 +141,8 @@ def _embedder(provider, model, revision):
 
 def get_embedder(provider=None, model=None, revision=None):
     provider = provider or settings.embedding_provider
+    if settings.axiom_hosted and provider != "gemini":
+        raise ValueError("This hosted build uses Gemini embeddings.")
     if provider not in ("local", "gemini"):
         raise ValueError("Unknown embedding provider.")
     default = settings.gemini_embedding_model if provider == "gemini" else settings.embedding_model

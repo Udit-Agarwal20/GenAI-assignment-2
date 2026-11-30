@@ -1,0 +1,26 @@
+FROM node:24-alpine AS frontend
+WORKDIR /src
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --include=optional
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    AXIOM_HOSTED=true FRONTEND_DIST=/app/site TIKTOKEN_CACHE_DIR=/app/tokenizer \
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gosu tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --create-home axiom \
+    && mkdir -p /app/data /app/tokenizer
+COPY backend/requirements-core.txt ./
+RUN pip install --no-cache-dir -r requirements-core.txt \
+    && python -c 'import tiktoken; tiktoken.get_encoding("cl100k_base")' \
+    && chown -R axiom:axiom /app/data /app/tokenizer
+COPY --from=frontend /src/dist /app/site
+COPY backend/app /app/app
+COPY backend/render-start.sh /app/render-start.sh
+EXPOSE 10000
+CMD ["sh", "/app/render-start.sh"]
