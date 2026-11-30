@@ -15,6 +15,12 @@ For a separate Qdrant server, set `QDRANT_URL=http://qdrant:6333` in `backend/.e
 
 When Docker Desktop hosts AXIOM and Ollama runs on the Mac, set `OLLAMA_BASE_URL=http://host.docker.internal:11434` and make the Ollama listener reachable from Docker according to your local networking setup. Keep cloud generation credentials in the backend runtime environment. The API's `/api/v1/health` checks liveness. `/api/v1/ready` checks database and vector storage connectivity.
 
+## Render private assignment demo
+
+[The Render Blueprint](../render.yaml) serves the UI and API together behind a single owner login. It uses Gemini for answers and embeddings and keeps uploaded files, SQLite, and Qdrant Local on a persistent disk. It provisions paid compute and disk storage. [Render pricing](https://render.com/pricing), [Render persistent disks](https://render.com/docs/disks).
+
+Connect the assignment repository in Render, then create a Blueprint from `render.yaml`. Supply `GOOGLE_API_KEY` and set a strong `HOSTED_PASSWORD` in Render's secret fields. The login username is `axiom`. Open the assigned HTTPS URL and upload a PDF from AI Assistant. The hosted service has its own data disk. Google receives the document passages and prompts used for processing. Access to this demo covers the entire workspace, so keep its credentials private.
+
 ## Private hosted architecture
 
 On an internal network, deploy a single API worker and keep request routing same-origin through an authenticated gateway. Set `UPLOAD_DIR`, `DATABASE_URL`, `QDRANT_PATH`, `EMBEDDING_CACHE_PATH`, and `TIKTOKEN_CACHE_DIR` to persistent locations. Embedded Qdrant allows one process per path. For managed PostgreSQL, use a SQLAlchemy URL beginning with `postgresql+asyncpg://`. The included schema initializes empty databases with SQLAlchemy. Test backup and restoration for the database, original files, vectors, and model manifests together.

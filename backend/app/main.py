@@ -7,12 +7,14 @@ from time import monotonic
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1 import router
 from app.api.v1.settings_api import load_preferences
 from app.core.config import settings
+from app.core.hosted import hosted_boundary
 from app.core.database import engine, init_db
 from app.rag.vectorstores.qdrant_store import qdrant_store
 from app.workers.queue import drain, recover_jobs
@@ -21,6 +23,8 @@ from app.workers.queue import drain, recover_jobs
 @asynccontextmanager
 async def lifespan(app):
     logging.basicConfig(level=settings.log_level)
+    if settings.axiom_hosted and not (Path(settings.frontend_dist) / "index.html").is_file():
+        raise RuntimeError("The hosted frontend build is missing.")
     Path(settings.upload_dir).mkdir(parents=True, exist_ok=True, mode=0o700)
     Path(settings.qdrant_path).mkdir(parents=True, exist_ok=True, mode=0o700)
     if engine.url.get_backend_name() == "sqlite" and engine.url.database != ":memory:":
@@ -37,8 +41,9 @@ async def lifespan(app):
 app = FastAPI(title="AXIOM API", version=settings.app_version, lifespan=lifespan,
               description="Single-user workspace for document retrieval and evidence-backed answers.",
               docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"])
-app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins,
+trusted_hosts = [settings.render_external_hostname] if settings.axiom_hosted else ["127.0.0.1", "localhost", "[::1]", "testserver"]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts)
+app.add_middleware(CORSMiddleware, allow_origins=[] if settings.axiom_hosted else settings.allowed_origins,
                    allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type"])
 requests = defaultdict(deque)
 EXPENSIVE_PATHS = ("/chat/", "/evaluations", "/retrieval/", "/chunking/", "/indexes", "/documents")
@@ -46,8 +51,12 @@ EXPENSIVE_PATHS = ("/chat/", "/evaluations", "/retrieval/", "/chunking/", "/inde
 
 @app.middleware("http")
 async def workspace_boundary(request: Request, call_next):
+    if settings.axiom_hosted:
+        failure = hosted_boundary(request, settings)
+        if failure is not None:
+            return failure
     origin = request.headers.get("origin")
-    if origin and origin not in settings.allowed_origins:
+    if not settings.axiom_hosted and origin and origin not in settings.allowed_origins:
         own = f"{request.url.scheme}://{request.headers.get('host')}"
         if origin != own:
             return JSONResponse({"detail": "Origin is outside the local workspace."}, 403)
@@ -92,3 +101,19 @@ async def ready():
     except Exception:
         return JSONResponse({"status": "unavailable"}, 503)
     return {"status": "ready", "embedding_provider": settings.embedding_provider, "llm_provider": settings.llm_provider}
+
+
+
+if settings.frontend_dist:
+    static_root = Path(settings.frontend_dist)
+    app.mount("/assets", StaticFiles(directory=static_root / "assets"), name="frontend-assets")
+
+    @app.get("/axiom.svg", include_in_schema=False)
+    async def frontend_icon():
+        return FileResponse(static_root / "axiom.svg", media_type="image/svg+xml")
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/workspace", include_in_schema=False)
+    @app.get("/workspace/{path:path}", include_in_schema=False)
+    async def frontend():
+        return FileResponse(static_root / "index.html", media_type="text/html")
