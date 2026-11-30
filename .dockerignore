@@ -1,0 +1,15 @@
+.git
+.codex
+.agents
+**/.env
+**/.env.*
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/data
+output
+evaluation
+rulebook.pdf

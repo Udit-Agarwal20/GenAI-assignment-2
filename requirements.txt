@@ -1,0 +1,7 @@
+python-dotenv==1.2.4
+langchain-community==0.4.2
+langchain-core==1.8.4
+langchain-experimental==0.4.2
+langchain-google-genai==4.5.2
+faiss-cpu==1.16.0
+pypdf==7.1.1
